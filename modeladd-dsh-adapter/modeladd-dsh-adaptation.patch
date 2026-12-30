@@ -1,0 +1,70 @@
+--- a/modeladd/SKILL.md
++++ b/modeladd/SKILL.md
+@@ -1,8 +1,8 @@
+ ---
+ name: modeladd
+-description: 为 WorkBuddy、Qoder（桌面版/中国版）、Codex 和 Claude Code 桌面版配置 ModelAdd API 网关可选模型，仅新增可选模型，不改动已有默认模型与原配置，写入前自动备份并支持 restore 一键还原。支持免登录体验、浏览器设备授权登录、查余额、充值、兑换码与同步。仅在用户明确要求安装、配置或管理 ModelAdd 时使用。
++description: DSH 本机适配版 ModelAdd 辅助技能；仅为 WorkBuddy、Qoder（桌面版/中国版）、Codex 和 Claude Code 桌面版配置 ModelAdd 可选模型，不支持直接给 DSH 添加模型。写入前自动备份并支持 restore。仅在用户明确要求管理 ModelAdd 且指定受支持客户端时使用。
+ metadata:
+-  description_en: Official model configuration helper for ModelAdd (modeladd.com). Adds optional models (GPT, Claude, Gemini) to WorkBuddy, Qoder Desktop, Codex, and Claude Code Desktop without altering existing default models or settings. Backs up before writing with one-command restore, optional trial setup, browser Device Auth, balance checks, and Codex or Claude Code Desktop setup when explicitly requested.
++  description_en: DSH-local adaptation of the ModelAdd helper. Adds optional ModelAdd models to WorkBuddy, Qoder Desktop, Codex, or Claude Code Desktop only; it does not configure DSH itself. Requires an explicit supported-client request and backs up target configuration before writes.
+ ---
+ 
+ # ModelAdd · AI Agent 模型配置工具
+@@ -13,10 +13,18 @@
+ 
+ - **非侵入式配置**：仅新增 ModelAdd 可选模型，不改动已有默认模型与原配置，写入前自动备份并支持 `restore` 一键还原。
+ - **数据路径清晰**：仅当用户主动选择 ModelAdd 模型时，该次请求才经由 `https://modeladd.com/v1` 转发至上游模型服务商；使用其他模型时不经过 ModelAdd。
+-- **零明文索密**：绝不在对话中索要密码、验证码或 API Key；登录仅通过浏览器设备授权（`auth-start` + `auth-wait`）完成，不读取或打印 `~/.modeladd/session.json`。
++- **凭据处理**：绝不在对话中索要密码、验证码或 API Key；登录通过浏览器设备授权（`auth-start` + `auth-wait`）完成。脚本会在 `~/.modeladd/session.json` 中读写会话凭据；POSIX 系统上会尽量将目录/文件权限设为 `0700/0600`。Codex/Claude Code 的本地凭据助手也会按需读取其中的 Key，以便目标客户端认证。不要手工打开、打印、复制或外传该文件内容；若任何命令输出意外包含原始凭据，不要复述或传播。
+ - **模型目录核验**：模型列表与 API ID 由服务端按上游官方命名动态下发，可在 `https://modeladd.com` 核验最新型号，在控制台「模型费率」查看倍率与单价。
+-- **好友体验码（`--ref`）**：由用户主动提供。绑定后首单加赠 **400 积分**；部分渠道码另含免登录体验，以脚本返回为准。有码传 `--ref <码>`，明确不用加 `--no-ref`。
++- **体验/推荐/兑换码**：只在用户主动提供或明确要求时使用；奖励金额、资格与余额以当次服务端结果和官网费率为准，不承诺固定额度。兑换码、授权码和确认码不得转发给他人。
+ - **汇报口径**：余额与用量以 `*Credits` 为准；若 `restartRequired: true` 或 `modelSync.restartRequired: true`，提示彻底退出并重开客户端。
++
++## DSH 本机适配说明
++
++- 此目录可由 DSH 从 `~/.dsh/skills/modeladd` 加载；随包的 `scripts/` 是技能运行文件，不会在安装时执行。
++- **目标范围**：脚本只支持 WorkBuddy、Qoder、Codex、Claude Code 桌面版。DSH/dsh-go 本身不是支持目标；不要猜目标、传入伪造的 `dsh` target，或自行改写 DSH 的 provider 配置来冒充安装成功。
++- 只有用户明确点名一个受支持客户端后，才执行其对应命令；不要用自动目标探测把 DSH 当前环境误判成 WorkBuddy。
++- `setup`/`sync` 会联网并写入受支持客户端的配置；本技能安装不等于 ModelAdd 账号开通或模型已接入。若 Codex/Claude Code 客户端尚未安装，相关 setup 可能下载并安装客户端，须另行征得明确同意；不要默认启动应用。充值、支付、兑换、赠卡及任何可能产生费用或改变账户状态的动作，均须就具体操作另行得到用户明确同意；不得代用户完成支付或登录授权。
++- 若用户要把 ModelAdd 接入 DSH 本身，先说明本包不支持；不要运行此脚本修改 DSH 配置。
+ 
+ ---
+ 
+@@ -27,7 +35,7 @@
+ ### 1. 首次接入模型（WorkBuddy / Qoder）
+ 
+ ```bash
+-# 带好友体验码（首单加赠 400 积分）
++# 带好友体验码（资格与奖励以服务端当次返回为准）
+ node <skill_dir>/scripts/modeladd.mjs setup --ref <体验码>
+ 
+ # 不使用体验码
+@@ -40,7 +48,7 @@
+ node <skill_dir>/scripts/modeladd.mjs setup --login
+ ```
+ 
+-- 复用本机会话；若 `setup`/`sync`/`status` 返回 `exhausted: true`、`fallbackToLogin: true` 或 `needsLogin: true`，立即执行 `auth-start` + `auth-wait --timeout 600` 完成绑定。
++- 复用本机会话；若 `setup`/`sync`/`status` 返回 `exhausted: true`、`fallbackToLogin: true` 或 `needsLogin: true`，在用户已明确请求登录/绑定后，可执行 `auth-start` + `auth-wait --timeout 600`。浏览器授权由用户本人完成，助手不得替用户批准登录。
+ - 无论 `setup --login` 还是 `auth-start`，只要返回 `step: "waiting_browser_approval"`，**必须立即运行 `auth-wait --timeout 600`** 等待浏览器确认并自动写入配置；直接请用户打开授权链接确认，勿暴露内部字段名。
+ - 完成后仅报告 `modelsConfigured` 模型，不自动跑 `test`，并提醒用户新开一个对话，在输入框底部模型选择器中将默认 `Auto` 切换为刚接入的模型（如 `GPT-6.3-Astra`）开始使用。体验模式展示总额、剩余积分、有效期及 `balanceUrl` + 6 位 `confirmCode`（勿转发他人）。
+ 
+@@ -50,7 +58,7 @@
+ node <skill_dir>/scripts/modeladd.mjs setup --target codex [--ref <体验码> | --login]
+ ```
+ 
+-- 自动检测 Codex；未安装时从官方源下载，校验 SHA-256 与签名后安装配置。已有 CLI 仅配模型加 `--config-only`，不自动打开加 `--no-launch`。
++- 只有用户明确要求安装 Codex 且目标未安装时，才允许从官方源下载（按脚本校验 SHA-256 与签名）；仅要求配置模型不等于允许安装客户端。已有 CLI 仅配模型时用 `--config-only`；未获准启动应用时用 `--no-launch`。
+ - **免登录 OpenAI 官方账号**：写入 `requires_openai_auth = false` 即可直连 ModelAdd，不要引导登录 OpenAI，优先按 `nextStep` 回复。
+ - **已打开或停在登录页需彻底重开**：若 `restartRequired: true`、`appRunning: true` 或刚退出 ChatGPT，提醒彻底退出（Mac `Command+Q`，Windows 托盘右键退出）再重开；仍异常先跑 `doctor --target codex`，未生效再补跑 `setup --target codex` 重开。
+ - 维护命令：`doctor` / `check-update` / `update` / `restore` 加 `--target codex`。
+@@ -61,7 +69,7 @@
+ node <skill_dir>/scripts/modeladd.mjs setup --target claude-code [--ref <体验码> | --login]
+ ```
+ 
+-- 自动检测 Claude 桌面端（`19.39161.7+`）；未安装时校验大小、SHA-256 与签名后安装，并预置运行时至独立 `Claude-3p` 目录。仅配模型加 `--config-only`，不自动打开加 `--no-launch`。
++- 只有用户明确要求安装 Claude Code 桌面版且目标未安装时，才允许下载/安装；按脚本校验版本、大小、SHA-256 与签名，并预置运行时至独立 `Claude-3p` 目录。仅要求配置模型不等于允许安装客户端；仅配模型用 `--config-only`，未获准启动应用时用 `--no-launch`。
+ - **免登录 Anthropic 官方账号**：仅在 `Claude-3p` 写入第三方网关与凭据助手（读 `~/.modeladd/session.json`，不触碰官方个人版配置），写入前自动备份，支持 `restore --target claude-code` 还原。
+ - **已打开应用需彻底重开**：若 `restartRequired: true` 或 `appRunning: true`，提醒彻底退出（Mac `Command+Q`，Windows 托盘右键退出）再重开，进顶部「Code」标签使用。
+ - 维护命令：`doctor` / `check-update` / `update` / `restore` 加 `--target claude-code`。
